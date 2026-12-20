@@ -1,0 +1,177 @@
+{
+  "entities": {
+    "OfficerAccount": {
+      "title": "OfficerAccount",
+      "description": "Authorized healthcare worker (petugas/admin) registry managed exclusively by the primary admin for the Web Admin Dashboard.",
+      "type": "object",
+      "properties": {
+        "officerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authorized healthcare worker."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full name of the healthcare worker."
+        },
+        "email": {
+          "type": "string",
+          "description": "Normalized lowercase Google email of the healthcare worker."
+        },
+        "facilityName": {
+          "type": "string",
+          "description": "Puskesmas, clinic, or hospital name."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this officer account currently has active dashboard access."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the primary admin who registered this officer."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["officerUid", "displayName", "email", "facilityName", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account record isolated per user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full display name of the user."
+        },
+        "email": {
+          "type": "string",
+          "description": "Normalized lowercase Google account email."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["pasien", "petugas"],
+          "description": "Verified role (non-officers are strictly restricted to pasien)."
+        },
+        "facilityName": {
+          "type": "string",
+          "description": "Optional facility name for officers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "PatientProfile": {
+      "title": "PatientProfile",
+      "description": "Initial patient demographic profile and WHO baseline blood exam created exclusively by petugas/admin on the Web Dashboard and automatically displayed read-only on the Android Patient App.",
+      "type": "object",
+      "properties": {
+        "patientCode": { "type": "string" },
+        "officerUid": { "type": "string" },
+        "officerName": { "type": "string" },
+        "officerFacility": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "patientEmail": { "type": "string" },
+        "fullName": { "type": "string" },
+        "birthDateIso": { "type": "string" },
+        "ageYears": { "type": "integer" },
+        "gender": { "type": "string", "enum": ["Laki-laki", "Perempuan"] },
+        "address": { "type": "string" },
+        "dmType": { "type": "string", "enum": ["DM2_INSULIN", "DM2_NON_INSULIN"] },
+        "baselineHba1c": { "type": "number" },
+        "baselineFpg": { "type": "number" },
+        "baselinePostPrandial": { "type": "number" },
+        "baselineRandomGlucose": { "type": "number" },
+        "officerClinicalNote": { "type": "string" },
+        "lastGlucoseMgDl": { "type": "number" },
+        "lastTestType": { "type": "string", "enum": ["GDP", "GD2JPP", "GDS"] },
+        "lastRiskCategory": { "type": "string", "enum": ["HIPOGLIKEMIA", "TERKENDALI", "WASPADA", "TINGGI", "KRITIS"] },
+        "lastCheckedAtMillis": { "type": "integer" },
+        "nextCheckAtMillis": { "type": "integer" },
+        "nextCheckLabel": { "type": "string" },
+        "reminderActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "patientCode", "officerUid", "officerName", "officerFacility",
+        "patientUid", "patientEmail", "fullName", "birthDateIso",
+        "ageYears", "gender", "address", "dmType",
+        "baselineHba1c", "baselineFpg", "baselinePostPrandial",
+        "baselineRandomGlucose", "reminderActive", "createdAt", "updatedAt"
+      ]
+    },
+    "GlucoseReading": {
+      "title": "GlucoseReading",
+      "description": "Self-monitored blood glucose check logged by a patient on Android and synced in real time to the Web Petugas/Admin Dashboard.",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "officerUid": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "patientEmail": { "type": "string" },
+        "glucoseMgDl": { "type": "number" },
+        "glucoseMmolL": { "type": "number" },
+        "testType": { "type": "string", "enum": ["GDP", "GD2JPP", "GDS"] },
+        "whoStatus": { "type": "string" },
+        "riskCategory": { "type": "string", "enum": ["HIPOGLIKEMIA", "TERKENDALI", "WASPADA", "TINGGI", "KRITIS"] },
+        "recommendedIntervalHours": { "type": "number" },
+        "nextCheckAtMillis": { "type": "integer" },
+        "nextCheckLabel": { "type": "string" },
+        "educationSummary": { "type": "string" },
+        "patientNote": { "type": "string" },
+        "officerFeedback": { "type": "string" },
+        "reviewedByOfficer": { "type": "boolean" },
+        "measuredAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "patientId", "patientName", "officerUid", "patientUid", "patientEmail",
+        "glucoseMgDl", "glucoseMmolL", "testType", "whoStatus", "riskCategory",
+        "recommendedIntervalHours", "nextCheckAtMillis", "nextCheckLabel",
+        "educationSummary", "reviewedByOfficer", "measuredAtMillis",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/officers/{officerUid}": {
+      "schema": { "$ref": "#/entities/OfficerAccount" },
+      "description": "Authorized healthcare workers / admins permitted to access the Web Admin Dashboard."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Per-user account profiles isolated to the owner."
+    },
+    "/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/PatientProfile" },
+      "description": "Patient initial clinical profiles authored exclusively by officers/admins on Web and displayed read-only on Android."
+    },
+    "/glucose_readings/{readingId}": {
+      "schema": { "$ref": "#/entities/GlucoseReading" },
+      "description": "Blood glucose logs synced in real time between Android Patient App and Web Petugas/Admin Dashboard."
+    }
+  }
+}

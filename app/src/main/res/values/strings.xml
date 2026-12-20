@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Cerdas Dabetes</string>
+    <string name="app_tagline">Aplikasi Pasien • Pemantauan Diabetes Standar WHO &amp; Kemenkes RI</string>
+
+    <!-- Patient App Strings -->
+    <string name="portal_patient_title">Aplikasi Pasien Cerdas Dabetes</string>
+    <string name="portal_patient_subtitle">Profil pemeriksaan awal, cek gula darah, riwayat kunjungan &amp; pojok edukasi</string>
+    <string name="action_sign_in_patient">Masuk Akun Pasien</string>
+    <string name="action_sign_in_google">Atau Masuk dengan Google</string>
+    <string name="action_sign_out">Keluar Akun</string>
+    <string name="label_username">Username Pasien</string>
+    <string name="label_password">Password</string>
+
+    <!-- Patient Menus -->
+    <string name="menu_patient_profile">Profil</string>
+    <string name="menu_glucose_check">Cek Gula</string>
+    <string name="menu_consultation">Konsultasi</string>
+    <string name="menu_visit_history">Kunjungan</string>
+    <string name="menu_education_corner">Edukasi</string>
+
+    <!-- Alarm Pop-Up -->
+    <string name="alarm_channel_name">Pengingat Cek Gula Darah</string>
+    <string name="alarm_channel_desc">Alarm pop-up layar penuh untuk jadwal pemeriksaan gula darah berkala</string>
+    <string name="alarm_popup_title">Waktunya Cek Gula Darah</string>
+    <string name="alarm_action_check_now">Cek Gula Darah Sekarang</string>
+    <string name="alarm_action_snooze">Tunda 15 Menit</string>
+    <string name="alarm_action_dismiss">Tutup Alarm</string>
+</resources>

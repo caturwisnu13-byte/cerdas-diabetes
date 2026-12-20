@@ -1,0 +1,319 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email is string &&
+             request.auth.token.email.size() >= 3;
+    }
+
+    // Bootstrapped primary admin (strictly requires verified email)
+    function isPrimaryAdmin() {
+      return hasVerifiedEmail() && request.auth.token.email.lower() == 'caturwisnu13@gmail.com';
+    }
+
+    // Authorized Petugas / Admin check (ONLY used on get/create/update/delete, NEVER inside allow list)
+    function isAuthorizedOfficer() {
+      return isPrimaryAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/officers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/officers/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isValidTestType(val) {
+      return val in ['GDP', 'GD2JPP', 'GDS'];
+    }
+
+    function isValidRiskCategory(val) {
+      return val in ['HIPOGLIKEMIA', 'TERKENDALI', 'WASPADA', 'TINGGI', 'KRITIS'];
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidOfficerAccount(data) {
+      return data.officerUid is string && isValidId(data.officerUid) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.facilityName is string && data.facilityName.size() <= 120 &&
+             data.active is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidUserAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+             data.role in ['pasien', 'petugas'] &&
+             (!('facilityName' in data) || (data.facilityName is string && data.facilityName.size() <= 120)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidPatientProfile(data) {
+      return data.patientCode is string && data.patientCode.size() >= 4 && data.patientCode.size() <= 24 &&
+             data.officerUid is string && data.officerUid.size() >= 1 && data.officerUid.size() <= 128 &&
+             data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 100 &&
+             data.officerFacility is string && data.officerFacility.size() <= 120 &&
+             data.patientUid is string && data.patientUid.size() <= 128 &&
+             data.patientEmail is string && data.patientEmail.size() >= 3 && data.patientEmail.size() <= 150 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.birthDateIso is string && data.birthDateIso.size() >= 8 && data.birthDateIso.size() <= 16 &&
+             data.ageYears is int && data.ageYears >= 0 && data.ageYears <= 130 &&
+             data.gender in ['Laki-laki', 'Perempuan'] &&
+             data.address is string && data.address.size() >= 3 && data.address.size() <= 300 &&
+             data.dmType in ['DM2_INSULIN', 'DM2_NON_INSULIN'] &&
+             data.baselineHba1c is number && data.baselineHba1c >= 3.0 && data.baselineHba1c <= 20.0 &&
+             data.baselineFpg is number && data.baselineFpg >= 20.0 && data.baselineFpg <= 700.0 &&
+             data.baselinePostPrandial is number && data.baselinePostPrandial >= 20.0 && data.baselinePostPrandial <= 800.0 &&
+             data.baselineRandomGlucose is number && data.baselineRandomGlucose >= 20.0 && data.baselineRandomGlucose <= 800.0 &&
+             (!('officerClinicalNote' in data) || (data.officerClinicalNote is string && data.officerClinicalNote.size() <= 500)) &&
+             (!('lastGlucoseMgDl' in data) || (data.lastGlucoseMgDl is number && data.lastGlucoseMgDl >= 20.0 && data.lastGlucoseMgDl <= 900.0)) &&
+             (!('lastTestType' in data) || isValidTestType(data.lastTestType)) &&
+             (!('lastRiskCategory' in data) || isValidRiskCategory(data.lastRiskCategory)) &&
+             (!('lastCheckedAtMillis' in data) || (data.lastCheckedAtMillis is int && data.lastCheckedAtMillis >= 0)) &&
+             (!('nextCheckAtMillis' in data) || (data.nextCheckAtMillis is int && data.nextCheckAtMillis >= 0)) &&
+             (!('nextCheckLabel' in data) || (data.nextCheckLabel is string && data.nextCheckLabel.size() <= 120)) &&
+             data.reminderActive is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidGlucoseReading(data) {
+      return data.patientId is string && isValidId(data.patientId) &&
+             data.patientName is string && data.patientName.size() >= 2 && data.patientName.size() <= 100 &&
+             data.officerUid is string && data.officerUid.size() >= 1 && data.officerUid.size() <= 128 &&
+             data.patientUid is string && data.patientUid.size() >= 1 && data.patientUid.size() <= 128 &&
+             data.patientEmail is string && data.patientEmail.size() >= 3 && data.patientEmail.size() <= 150 &&
+             data.glucoseMgDl is number && data.glucoseMgDl >= 20.0 && data.glucoseMgDl <= 900.0 &&
+             data.glucoseMmolL is number && data.glucoseMmolL >= 1.1 && data.glucoseMmolL <= 50.0 &&
+             isValidTestType(data.testType) &&
+             data.whoStatus is string && data.whoStatus.size() >= 2 && data.whoStatus.size() <= 100 &&
+             isValidRiskCategory(data.riskCategory) &&
+             data.recommendedIntervalHours is number && data.recommendedIntervalHours >= 0.25 && data.recommendedIntervalHours <= 336.0 &&
+             data.nextCheckAtMillis is int && data.nextCheckAtMillis >= 0 &&
+             data.nextCheckLabel is string && data.nextCheckLabel.size() >= 2 && data.nextCheckLabel.size() <= 120 &&
+             data.educationSummary is string && data.educationSummary.size() >= 5 && data.educationSummary.size() <= 600 &&
+             (!('patientNote' in data) || (data.patientNote is string && data.patientNote.size() <= 300)) &&
+             (!('officerFeedback' in data) || (data.officerFeedback is string && data.officerFeedback.size() <= 400)) &&
+             data.reviewedByOfficer is bool &&
+             data.measuredAtMillis is int && data.measuredAtMillis >= 0 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    // Pure local-field access predicate (zero get()/exists(), safe for allow list & allow get)
+    function canReadPatientRecord(docData) {
+      return isPrimaryAdmin() ||
+             docData.officerUid == request.auth.uid ||
+             docData.patientUid == request.auth.uid ||
+             (hasVerifiedEmail() && docData.patientEmail == request.auth.token.email.lower());
+    }
+
+    // --- 0. OFFICERS (PETUGAS / ADMIN REGISTRY) ---
+    match /officers/{officerUid} {
+      // Users can check their own officer status; primary admin can view/list all officers
+      allow get: if isSignedIn() && isValidId(officerUid) && (request.auth.uid == officerUid || isPrimaryAdmin());
+      allow list: if isPrimaryAdmin();
+
+      // Strictly primary admin only: prevents patients from self-promoting to officer/admin
+      allow create: if isPrimaryAdmin() &&
+                       isValidId(officerUid) &&
+                       incoming().officerUid == officerUid &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['officerUid', 'displayName', 'email', 'facilityName', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['officerUid', 'displayName', 'email', 'facilityName', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidOfficerAccount(incoming());
+
+      allow update: if isPrimaryAdmin() &&
+                       isValidId(officerUid) &&
+                       isValidOfficerAccount(incoming()) &&
+                       incoming().officerUid == existing().officerUid &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'facilityName', 'active', 'updatedAt']);
+
+      allow delete: if isPrimaryAdmin() && isValidId(officerUid);
+    }
+
+    // --- 1. USERS COLLECTION ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      // Patients can ONLY register with role == 'pasien'; role == 'petugas' requires isAuthorizedOfficer()
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'facilityName', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserAccount(incoming()) &&
+                       (incoming().role == 'pasien' || isAuthorizedOfficer());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (incoming().role == existing().role || isAuthorizedOfficer()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'facilityName', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 2. PATIENTS COLLECTION ---
+    match /patients/{patientId} {
+      allow get: if isSignedIn() && isValidId(patientId) && canReadPatientRecord(existing());
+      allow list: if isSignedIn() && canReadPatientRecord(existing());
+
+      // STRICT RBAC: Only authorized Petugas/Admin (Web App) can create initial patient profiles!
+      allow create: if isSignedIn() &&
+                       isValidId(patientId) &&
+                       incoming().officerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'patientCode', 'officerUid', 'officerName', 'officerFacility',
+                         'patientUid', 'patientEmail', 'fullName', 'birthDateIso',
+                         'ageYears', 'gender', 'address', 'dmType',
+                         'baselineHba1c', 'baselineFpg', 'baselinePostPrandial',
+                         'baselineRandomGlucose', 'reminderActive', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'patientCode', 'officerUid', 'officerName', 'officerFacility',
+                         'patientUid', 'patientEmail', 'fullName', 'birthDateIso',
+                         'ageYears', 'gender', 'address', 'dmType',
+                         'baselineHba1c', 'baselineFpg', 'baselinePostPrandial',
+                         'baselineRandomGlucose', 'officerClinicalNote',
+                         'lastGlucoseMgDl', 'lastTestType', 'lastRiskCategory',
+                         'lastCheckedAtMillis', 'nextCheckAtMillis', 'nextCheckLabel',
+                         'reminderActive', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidPatientProfile(incoming()) &&
+                       isAuthorizedOfficer();
+
+      allow update: if isSignedIn() &&
+                       isValidId(patientId) &&
+                       isValidPatientProfile(incoming()) &&
+                       incoming().officerUid == existing().officerUid &&
+                       incoming().patientCode == existing().patientCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+                         // Action 1 (Petugas/Admin on Web): Edit demographics, baseline WHO labs, diagnosis & note
+                         (isAuthorizedOfficer() &&
+                          (existing().officerUid == request.auth.uid || isPrimaryAdmin()) &&
+                          incoming().patientUid == existing().patientUid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'officerName', 'officerFacility', 'patientEmail', 'fullName',
+                            'birthDateIso', 'ageYears', 'gender', 'address', 'dmType',
+                            'baselineHba1c', 'baselineFpg', 'baselinePostPrandial',
+                            'baselineRandomGlucose', 'officerClinicalNote', 'updatedAt'
+                          ])) ||
+                         // Action 2 (Pasien on Android): Auto-bind patientUid on first sign-in using verified email
+                         (hasVerifiedEmail() &&
+                          existing().patientEmail == request.auth.token.email.lower() &&
+                          existing().patientUid == '' &&
+                          incoming().patientUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['patientUid', 'updatedAt'])) ||
+                         // Action 3 (Pasien on Android): Sync latest glucose check summary & reminder schedule
+                         ((existing().patientUid == request.auth.uid ||
+                           (hasVerifiedEmail() && existing().patientEmail == request.auth.token.email.lower())) &&
+                          incoming().patientUid == existing().patientUid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'lastGlucoseMgDl', 'lastTestType', 'lastRiskCategory',
+                            'lastCheckedAtMillis', 'nextCheckAtMillis', 'nextCheckLabel',
+                            'reminderActive', 'updatedAt'
+                          ]))
+                       );
+
+      // STRICT RBAC: Only authorized Petugas/Admin can delete patient records
+      allow delete: if isSignedIn() && isValidId(patientId) && isAuthorizedOfficer() &&
+                       (existing().officerUid == request.auth.uid || isPrimaryAdmin());
+    }
+
+    // --- 3. GLUCOSE READINGS COLLECTION ---
+    match /glucose_readings/{readingId} {
+      allow get: if isSignedIn() && isValidId(readingId) && canReadPatientRecord(existing());
+      allow list: if isSignedIn() && canReadPatientRecord(existing());
+
+      allow create: if isSignedIn() &&
+                       isValidId(readingId) &&
+                       isValidGlucoseReading(incoming()) &&
+                       incoming().keys().hasAll([
+                         'patientId', 'patientName', 'officerUid', 'patientUid', 'patientEmail',
+                         'glucoseMgDl', 'glucoseMmolL', 'testType', 'whoStatus', 'riskCategory',
+                         'recommendedIntervalHours', 'nextCheckAtMillis', 'nextCheckLabel',
+                         'educationSummary', 'reviewedByOfficer', 'measuredAtMillis',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'patientId', 'patientName', 'officerUid', 'patientUid', 'patientEmail',
+                         'glucoseMgDl', 'glucoseMmolL', 'testType', 'whoStatus', 'riskCategory',
+                         'recommendedIntervalHours', 'nextCheckAtMillis', 'nextCheckLabel',
+                         'educationSummary', 'patientNote', 'officerFeedback',
+                         'reviewedByOfficer', 'measuredAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().reviewedByOfficer == false &&
+                       !('officerFeedback' in incoming()) &&
+                       incoming().patientUid == request.auth.uid &&
+                       exists(/databases/$(database)/documents/patients/$(incoming().patientId)) &&
+                       get(/databases/$(database)/documents/patients/$(incoming().patientId)).data.officerUid == incoming().officerUid &&
+                       (get(/databases/$(database)/documents/patients/$(incoming().patientId)).data.patientUid == request.auth.uid ||
+                        (hasVerifiedEmail() && get(/databases/$(database)/documents/patients/$(incoming().patientId)).data.patientEmail == request.auth.token.email.lower()));
+
+      // STRICT RBAC: Only authorized Petugas/Admin can review and send clinical feedback
+      allow update: if isSignedIn() &&
+                       isValidId(readingId) &&
+                       isValidGlucoseReading(incoming()) &&
+                       incoming().patientId == existing().patientId &&
+                       incoming().officerUid == existing().officerUid &&
+                       incoming().patientUid == existing().patientUid &&
+                       incoming().patientEmail == existing().patientEmail &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAuthorizedOfficer() &&
+                       (existing().officerUid == request.auth.uid || isPrimaryAdmin()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['officerFeedback', 'reviewedByOfficer', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(readingId) &&
+                       (existing().patientUid == request.auth.uid ||
+                        (isAuthorizedOfficer() && (existing().officerUid == request.auth.uid || isPrimaryAdmin())));
+    }
+  }
+}

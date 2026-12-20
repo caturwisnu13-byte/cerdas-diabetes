@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cerdas Dabetes — Portal Web Petugas &amp; Admin Kesehatan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- VIEW 1: CONFIG SETUP (Shown when firebase-config.js is not configured yet) -->
+  <main id="setupView" class="auth-shell hidden">
+    <section class="auth-card setup-card">
+      <div class="brand-badge">PORTAL WEB PETUGAS / ADMIN</div>
+      <h1>Cerdas Dabetes</h1>
+      <p class="subtitle">
+        Hubungkan Dashboard Web Petugas ke proyek Firebase yang sama dengan Aplikasi Android Pasien
+        (<code>gen-lang-client-0846516017</code>).
+      </p>
+
+      <div class="info-box">
+        <strong>Langkah cepat:</strong>
+        <ol>
+          <li>Buka Firebase Console &rarr; <em>Project Settings</em> &rarr; <em>Your apps</em> &rarr; tambahkan aplikasi <strong>Web (&lt;/&gt;)</strong>.</li>
+          <li>Salin <code>apiKey</code> dan <code>appId</code>, lalu masukkan di bawah (tersimpan sementara di sesi browser ini) atau buat file <code>web-admin/firebase-config.js</code>.</li>
+        </ol>
+      </div>
+
+      <form id="configForm" class="form-stack">
+        <label class="field">
+          <span>Firebase Web API Key</span>
+          <input id="cfgApiKey" type="text" required placeholder="Masukkan Web API Key dari Firebase Console" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Firebase Web App ID</span>
+          <input id="cfgAppId" type="text" required placeholder="1:374947240868:web:..." autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Project ID (Otomatis)</span>
+          <input id="cfgProjectId" type="text" value="gen-lang-client-0846516017" readonly />
+        </label>
+        <label class="field">
+          <span>Firestore Database ID (Sinkron dengan Android Pasien)</span>
+          <input id="cfgDatabaseId" type="text" value="ai-studio-android-cerdasda-62fca049-a395-47ed-98b3-f340e9ab7668" readonly />
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Simpan Konfigurasi &amp; Lanjutkan</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- VIEW 2: OFFICER / ADMIN LOGIN -->
+  <main id="loginView" class="auth-shell hidden">
+    <section class="auth-card">
+      <div class="brand-badge">KHUSUS PETUGAS &amp; ADMIN KESEHATAN</div>
+      <h1>Cerdas Dabetes</h1>
+      <p class="subtitle">
+        Dashboard Web Tenaga Medis untuk pendaftaran profil awal pasien standar WHO dan pemantauan gula darah jarak jauh secara real-time.
+      </p>
+
+      <div class="feature-list">
+        <div class="feature-item">
+          <span class="dot"></span>
+          <span>Input profil awal &amp; hasil laboratorium WHO (HbA1c, GDP, GD2JPP, GDS) otomatis tampil di Android Pasien.</span>
+        </div>
+        <div class="feature-item">
+          <span class="dot"></span>
+          <span>Pantau hasil cek gula darah, kategori risiko Kemenkes/PERKENI, dan kirim umpan balik medis.</span>
+        </div>
+        <div class="feature-item">
+          <span class="dot"></span>
+          <span>Akses terpisah ketat: akun pasien tidak dapat membuka portal atau mengubah data medis petugas.</span>
+        </div>
+      </div>
+
+      <button id="googleSignInBtn" type="button" class="btn btn-primary btn-full">
+        Masuk dengan Google (Petugas / Admin)
+      </button>
+
+      <button id="reconfigureBtn" type="button" class="btn btn-ghost btn-full">
+        Ubah Konfigurasi Firebase Web
+      </button>
+    </section>
+  </main>
+
+  <!-- VIEW 3: STRICT ACCESS DENIED (PATIENT / UNAUTHORIZED USER) -->
+  <main id="deniedView" class="auth-shell hidden">
+    <section class="auth-card denied-card">
+      <div class="brand-badge badge-danger">AKSES DITOLAK</div>
+      <h1>Khusus Petugas &amp; Admin Kesehatan</h1>
+      <p class="subtitle">
+        Akun <strong id="deniedEmail">-</strong> tidak terdaftar sebagai Petugas atau Admin Kesehatan yang berwenang.
+      </p>
+      <div class="info-box danger-box">
+        Pasien tidak diizinkan mengakses Dashboard Web Petugas/Admin. Silakan gunakan <strong>Aplikasi Android Cerdas Dabetes</strong> untuk melihat profil medis dan melakukan cek gula darah mandiri.
+      </div>
+      <div class="uid-box">
+        <span>UID Akun (berikan ke Admin Utama jika Anda adalah tenaga medis baru):</span>
+        <code id="deniedUid">-</code>
+      </div>
+      <button id="deniedSignOutBtn" type="button" class="btn btn-danger btn-full">
+        Keluar &amp; Ganti Akun
+      </button>
+    </section>
+  </main>
+
+  <!-- VIEW 4: AUTHENTICATED WEB ADMIN WORKSPACE -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-mark" aria-hidden="true">CD</div>
+        <div>
+          <div class="topbar-title">Cerdas Dabetes <span class="role-pill" id="roleBadge">PETUGAS</span></div>
+          <div class="topbar-sub" id="officerIdentity">-</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="addPatientBtn" type="button" class="btn btn-primary">+ Pasien Baru (WHO)</button>
+        <button id="signOutBtn" type="button" class="btn btn-outline">Keluar</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <nav class="tabs" aria-label="Menu Utama Petugas">
+        <button id="tabPatientsBtn" type="button" class="tab-btn active">Data Pasien &amp; Profil WHO</button>
+        <button id="tabReadingsBtn" type="button" class="tab-btn">Pemantauan Jarak Jauh (Live)</button>
+        <button id="tabOfficersBtn" type="button" class="tab-btn hidden">Kelola Petugas (Admin Utama)</button>
+      </nav>
+
+      <!-- KPI STRIP -->
+      <section class="kpi-grid" aria-label="Ringkasan Klinis">
+        <article class="kpi-card">
+          <div class="kpi-label">Total Pasien Terdaftar</div>
+          <div class="kpi-value mono" id="kpiTotalPatients">0</div>
+        </article>
+        <article class="kpi-card kpi-danger">
+          <div class="kpi-label">Risiko Tinggi / Kritis / Hipo</div>
+          <div class="kpi-value mono" id="kpiHighRisk">0</div>
+        </article>
+        <article class="kpi-card kpi-success">
+          <div class="kpi-label">Gula Darah Terkendali</div>
+          <div class="kpi-value mono" id="kpiControlled">0</div>
+        </article>
+        <article class="kpi-card kpi-info">
+          <div class="kpi-label">Pemeriksaan Belum Ditinjau</div>
+          <div class="kpi-value mono" id="kpiPendingReview">0</div>
+        </article>
+      </section>
+
+      <!-- TAB 1: PATIENTS -->
+      <section id="panelPatients" class="panel">
+        <div class="panel-toolbar">
+          <input
+            id="patientSearchInput"
+            type="search"
+            class="search-input"
+            placeholder="Cari nama pasien, email Google, atau kode pasien..."
+          />
+          <select id="riskFilterSelect" class="filter-select" aria-label="Filter Risiko">
+            <option value="ALL">Semua Status Risiko</option>
+            <option value="KRITIS">Kritis</option>
+            <option value="HIPOGLIKEMIA">Hipoglikemia</option>
+            <option value="TINGGI">Tinggi</option>
+            <option value="WASPADA">Waspada</option>
+            <option value="TERKENDALI">Terkendali</option>
+            <option value="NONE">Belum Cek Mandiri</option>
+          </select>
+        </div>
+        <div id="patientsContainer" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB 2: REMOTE MONITORING READINGS -->
+      <section id="panelReadings" class="panel hidden">
+        <div class="panel-toolbar">
+          <input
+            id="readingSearchInput"
+            type="search"
+            class="search-input"
+            placeholder="Cari nama pasien atau hasil pemeriksaan..."
+          />
+          <select id="reviewFilterSelect" class="filter-select" aria-label="Filter Tinjauan">
+            <option value="ALL">Semua Pemeriksaan</option>
+            <option value="PENDING">Belum Ditinjau</option>
+            <option value="REVIEWED">Sudah Diberi Umpan Balik</option>
+          </select>
+        </div>
+        <div id="readingsContainer" class="stack-list"></div>
+      </section>
+
+      <!-- TAB 3: MANAGE OFFICERS (PRIMARY ADMIN ONLY) -->
+      <section id="panelOfficers" class="panel hidden">
+        <div class="admin-panel-header">
+          <div>
+            <h2>Daftar Petugas Kesehatan Berwenang</h2>
+            <p class="muted">
+              Hanya akun yang didaftarkan di sini (dan Admin Utama) yang dapat mengakses Portal Web Petugas serta membuat/mengedit profil pasien di Firestore.
+            </p>
+          </div>
+          <button id="addOfficerBtn" type="button" class="btn btn-primary">+ Tambah Petugas</button>
+        </div>
+        <div id="officersContainer" class="stack-list"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE / EDIT PATIENT PROFILE (WHO STANDARD) -->
+  <div id="patientModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="patientModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="patientModalTitle">Tambah Profil Awal Pasien (Standar WHO)</h2>
+          <p class="muted">Data ini otomatis muncul sebagai profil baca-saja di Aplikasi Android Pasien saat pasien masuk dengan email Google di bawah.</p>
+        </div>
+        <button id="closePatientModalBtn" type="button" class="icon-btn" aria-label="Tutup">&times;</button>
+      </div>
+
+      <form id="patientForm" class="form-stack">
+        <input id="pDocId" type="hidden" />
+        <div class="form-section-title">1. Identitas &amp; Tautan Akun Pasien</div>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Nama Lengkap Pasien *</span>
+            <input id="pFullName" type="text" required minlength="2" maxlength="100" placeholder="Contoh: Siti Rahmawati" />
+          </label>
+          <label class="field">
+            <span>Email Akun Google Pasien (untuk sinkronisasi Android) *</span>
+            <input id="pEmail" type="email" required maxlength="150" placeholder="pasien@gmail.com" />
+          </label>
+          <label class="field">
+            <span>Tanggal Lahir *</span>
+            <input id="pBirthDate" type="date" required />
+          </label>
+          <label class="field">
+            <span>Umur (Otomatis dari Tanggal Lahir)</span>
+            <input id="pAgeYears" type="number" min="0" max="130" required readonly />
+          </label>
+          <label class="field">
+            <span>Jenis Kelamin *</span>
+            <select id="pGender" required>
+              <option value="Laki-laki">Laki-laki</option>
+              <option value="Perempuan">Perempuan</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Diagnosa / Jenis Diabetes Melitus *</span>
+            <select id="pDmType" required>
+              <option value="DM2_NON_INSULIN">DM Tipe 2 Tanpa Terapi Insulin</option>
+              <option value="DM2_INSULIN">DM Tipe 2 Dengan Terapi Insulin</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Alamat Lengkap Pasien *</span>
+          <textarea id="pAddress" rows="2" required minlength="3" maxlength="300" placeholder="Alamat domisili lengkap"></textarea>
+        </label>
+
+        <div class="form-section-title">2. Pemeriksaan Darah Awal (Terminologi &amp; Ambang WHO)</div>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Hemoglobin Terglikasi / HbA1c (%) *</span>
+            <input id="pHba1c" type="number" step="0.1" min="3.0" max="20.0" required placeholder="Contoh: 7.4" />
+            <small class="who-hint" id="hintHba1c">WHO: Normal &lt;5,7% | Pradiabetes 5,7–6,4% | DM &ge;6,5%</small>
+          </label>
+          <label class="field">
+            <span>Gula Darah Puasa / FPG (mg/dL) *</span>
+            <input id="pFpg" type="number" step="1" min="20" max="700" required placeholder="Contoh: 142" />
+            <small class="who-hint" id="hintFpg">WHO: Normal 70–99 | GDP Terganggu 100–125 | DM &ge;126 mg/dL</small>
+          </label>
+          <label class="field">
+            <span>Gula Darah 2 Jam Post-Prandial / 2hPG (mg/dL) *</span>
+            <input id="pPostPrandial" type="number" step="1" min="20" max="800" required placeholder="Contoh: 215" />
+            <small class="who-hint" id="hintPp">WHO: Normal &lt;140 | TGT 140–199 | DM &ge;200 mg/dL</small>
+          </label>
+          <label class="field">
+            <span>Gula Darah Sewaktu / RPG (mg/dL) *</span>
+            <input id="pRandomGlucose" type="number" step="1" min="20" max="800" required placeholder="Contoh: 228" />
+            <small class="who-hint" id="hintRandom">WHO: Normal &lt;140 | Perlu Evaluasi 140–199 | DM &ge;200 mg/dL</small>
+          </label>
+        </div>
+
+        <div class="form-section-title">3. Identitas Pemeriksa &amp; Catatan Klinis</div>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Nama Petugas Pemeriksa *</span>
+            <input id="pOfficerName" type="text" required maxlength="100" />
+          </label>
+          <label class="field">
+            <span>Fasilitas Kesehatan (Puskesmas / Klinik / RS)</span>
+            <input id="pOfficerFacility" type="text" maxlength="120" placeholder="Contoh: Puskesmas Rawat Inap" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Catatan Klinis Petugas (Opsional)</span>
+          <textarea id="pClinicalNote" rows="2" maxlength="500" placeholder="Target kontrol, instruksi obat/insulin, jadwal kontrol faskes..."></textarea>
+        </label>
+
+        <div class="modal-footer">
+          <button id="cancelPatientModalBtn" type="button" class="btn btn-outline">Batal</button>
+          <button type="submit" class="btn btn-primary" id="savePatientSubmitBtn">Simpan Profil Pasien</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: OFFICER FEEDBACK ON GLUCOSE READING -->
+  <div id="feedbackModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="feedbackModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="feedbackModalTitle">Kirim Umpan Balik Medis</h2>
+          <p class="muted" id="feedbackReadingSummary">-</p>
+        </div>
+        <button id="closeFeedbackModalBtn" type="button" class="icon-btn" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="feedbackForm" class="form-stack">
+        <input id="fbReadingId" type="hidden" />
+        <label class="field">
+          <span>Instruksi / Umpan Balik Petugas Kesehatan *</span>
+          <textarea
+            id="fbMessage"
+            rows="4"
+            required
+            minlength="3"
+            maxlength="400"
+            placeholder="Contoh: Pertahankan pola makan rendah indeks glikemik, cek ulang 3 hari lagi, atau segera kontrol ke Puskesmas..."
+          ></textarea>
+        </label>
+        <div class="modal-footer">
+          <button id="cancelFeedbackModalBtn" type="button" class="btn btn-outline">Batal</button>
+          <button type="submit" class="btn btn-primary">Kirim ke Aplikasi Pasien</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD OFFICER (PRIMARY ADMIN ONLY) -->
+  <div id="officerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="officerModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="officerModalTitle">Tambah Petugas Kesehatan Berwenang</h2>
+          <p class="muted">Masukkan UID Firebase Auth milik petugas (tampil di layar Akses Ditolak saat petugas pertama kali mencoba masuk).</p>
+        </div>
+        <button id="closeOfficerModalBtn" type="button" class="icon-btn" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="officerForm" class="form-stack">
+        <label class="field">
+          <span>Firebase Auth UID Petugas *</span>
+          <input id="oUid" type="text" required pattern="[A-Za-z0-9_\-]+" maxlength="128" placeholder="Contoh: AbC123xYz..." />
+        </label>
+        <label class="field">
+          <span>Nama Lengkap Petugas *</span>
+          <input id="oDisplayName" type="text" required maxlength="100" placeholder="Contoh: dr. Budi Santoso" />
+        </label>
+        <label class="field">
+          <span>Email Google Petugas *</span>
+          <input id="oEmail" type="email" required maxlength="150" placeholder="petugas@gmail.com" />
+        </label>
+        <label class="field">
+          <span>Fasilitas Kesehatan</span>
+          <input id="oFacility" type="text" maxlength="120" placeholder="Contoh: Puskesmas Melati" />
+        </label>
+        <div class="modal-footer">
+          <button id="cancelOfficerModalBtn" type="button" class="btn btn-outline">Batal</button>
+          <button type="submit" class="btn btn-primary">Aktifkan Petugas</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

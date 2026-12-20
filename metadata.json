@@ -1,0 +1,6 @@
+{
+  "name": "Cerdas Dabetes",
+  "description": "Aplikasi Android khusus pasien Cerdas Dabetes (terpisah dari portal web petugas/admin) dengan profil awal standar WHO, cek gula darah berpedoman Kemenkes/PERKENI, alarm pop-up layar penuh, dan sinkronisasi jarak jauh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
