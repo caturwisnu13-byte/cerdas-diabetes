@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.displayPatientIdentifier
+import com.example.ui.components.AppUpdateBanner
+import com.example.update.AppUpdateCheckState
 import com.example.viewmodel.DiabetesViewModel
 import com.example.viewmodel.UiState
 
@@ -58,6 +60,11 @@ import com.example.viewmodel.UiState
 fun PatientPortalScreen(
     viewModel: DiabetesViewModel,
     initialTab: Int,
+    updateState: AppUpdateCheckState,
+    showUpdateBanner: Boolean,
+    onCheckForUpdate: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
+    onDismissUpdateBanner: () -> Unit,
     onOpenBackgroundPicker: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -258,18 +265,34 @@ fun PatientPortalScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
             ) {
-                when (selectedTab) {
-                    0 -> PatientProfileTab(
-                        assignedPatientsState = assignedPatientsState,
-                        currentUserEmail = viewModel.currentUserEmail,
-                        onCopyEmailFeedback = { viewModel.showMessage(it) },
-                        onGoToGlucoseCheck = { selectedTab = 1 }
-                    )
+                val availableUpdate = (updateState as? AppUpdateCheckState.UpdateAvailable)?.info
+                AppUpdateBanner(
+                    visible = showUpdateBanner && availableUpdate != null,
+                    updateInfo = availableUpdate,
+                    onOpenDialog = onOpenUpdateDialog,
+                    onDismiss = onDismissUpdateBanner
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                ) {
+                    when (selectedTab) {
+                        0 -> PatientProfileTab(
+                            assignedPatientsState = assignedPatientsState,
+                            currentUserEmail = viewModel.currentUserEmail,
+                            updateState = updateState,
+                            onCheckForUpdate = onCheckForUpdate,
+                            onOpenUpdateDialog = onOpenUpdateDialog,
+                            onCopyEmailFeedback = { viewModel.showMessage(it) },
+                            onGoToGlucoseCheck = { selectedTab = 1 }
+                        )
 
                     1 -> BloodGlucoseCheckTab(
                         patientProfile = activeProfile,
@@ -334,6 +357,7 @@ fun PatientPortalScreen(
                         },
                         onInfoMessage = { viewModel.showMessage(it) }
                     )
+                    }
                 }
             }
         }

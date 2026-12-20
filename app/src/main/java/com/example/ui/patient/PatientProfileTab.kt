@@ -57,17 +57,22 @@ import com.example.R
 import com.example.domain.DiabetesClinicalEngine
 import com.example.model.DmType
 import com.example.model.PatientProfile
+import com.example.ui.components.AppVersionAndUpdateCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.SyncStatusPill
 import com.example.ui.components.WhoLabMetricCard
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.theme.ClinicalNumberSmallStyle
+import com.example.update.AppUpdateCheckState
 import com.example.viewmodel.UiState
 
 @Composable
 fun PatientProfileTab(
     assignedPatientsState: UiState<List<PatientProfile>>,
     currentUserEmail: String,
+    updateState: AppUpdateCheckState,
+    onCheckForUpdate: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     onCopyEmailFeedback: (String) -> Unit,
     onGoToGlucoseCheck: () -> Unit
 ) {
@@ -141,10 +146,20 @@ fun PatientProfileTab(
                             }
                         )
                     }
+                    item {
+                        AppVersionAndUpdateCard(
+                            updateState = updateState,
+                            onCheckForUpdate = onCheckForUpdate,
+                            onOpenUpdateDialog = onOpenUpdateDialog
+                        )
+                    }
                 }
             } else {
                 PatientProfileContent(
                     profile = profile,
+                    updateState = updateState,
+                    onCheckForUpdate = onCheckForUpdate,
+                    onOpenUpdateDialog = onOpenUpdateDialog,
                     onGoToGlucoseCheck = onGoToGlucoseCheck
                 )
             }
@@ -155,6 +170,9 @@ fun PatientProfileTab(
 @Composable
 private fun PatientProfileContent(
     profile: PatientProfile,
+    updateState: AppUpdateCheckState,
+    onCheckForUpdate: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     onGoToGlucoseCheck: () -> Unit
 ) {
     val hba1cEval = DiabetesClinicalEngine.evaluateBaselineHba1c(profile.baselineHba1c)
@@ -403,6 +421,14 @@ private fun PatientProfileContent(
             ) {
                 Text("Lanjut ke Menu Cek Gula Darah & Alarm")
             }
+        }
+
+        item {
+            AppVersionAndUpdateCard(
+                updateState = updateState,
+                onCheckForUpdate = onCheckForUpdate,
+                onOpenUpdateDialog = onOpenUpdateDialog
+            )
             Spacer(Modifier.height(12.dp))
         }
     }

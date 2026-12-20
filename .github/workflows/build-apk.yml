@@ -27,11 +27,27 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare debug signing keystore
+      - name: Compute auto-increment app version
+        id: version
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+          VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building Cerdas Dabetes v${VERSION_NAME} (versionCode=${VERSION_CODE})"
+
+      - name: Prepare fixed signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64_SECRET: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64_SECRET" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64_SECRET" | tr -d '\r\n ' | base64 -d > debug.keystore
+            echo "Using fixed signing keystore from DEBUG_KEYSTORE_BASE64 secret (supports in-place APK updates without uninstall)."
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Using repository debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::Secret DEBUG_KEYSTORE_BASE64 belum disetel. Membuat keystore sementara (update APK tanpa uninstall membutuhkan DEBUG_KEYSTORE_BASE64 tetap)."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -57,25 +73,54 @@ jobs:
           fi
 
       - name: Build Debug APK
+        env:
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: gradle :app:assembleDebug --no-daemon
 
-      - name: Rename APK for distribution
-        run: cp app/build/outputs/apk/debug/app-debug.apk CerdasDabetes-Pasien.apk
+      - name: Prepare APK and version metadata for distribution
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk CerdasDabetes-Pasien.apk
+          cat > version.json <<EOF
+          {
+            "versionCode": ${VERSION_CODE},
+            "versionName": "${VERSION_NAME}",
+            "downloadUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/CerdasDabetes-Pasien.apk",
+            "releaseNotes": "Pembaruan aplikasi pasien Cerdas Dabetes versi ${VERSION_NAME}. Setelah selesai mengunduh, ketuk file APK lalu pilih Perbarui (data & login tetap tersimpan)."
+          }
+          EOF
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: CerdasDabetes-Pasien-APK
-          path: CerdasDabetes-Pasien.apk
+          path: |
+            CerdasDabetes-Pasien.apk
+            version.json
 
       - name: Publish direct download link in GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
+          RELEASE_TITLE="Cerdas Dabetes v${VERSION_NAME} (Build ${VERSION_CODE})"
+          RELEASE_NOTES="Unduh file **CerdasDabetes-Pasien.apk** di bawah ini untuk memasang atau memperbarui langsung di HP Android pasien tanpa menghapus data login.
+
+          - Versi Aplikasi: v${VERSION_NAME}
+          - [versionCode:${VERSION_CODE}]"
+
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest CerdasDabetes-Pasien.apk --clobber
+            gh release edit latest \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES"
+            gh release upload latest CerdasDabetes-Pasien.apk version.json --clobber
           else
-            gh release create latest CerdasDabetes-Pasien.apk \
-              --title "Cerdas Dabetes — Aplikasi Android Pasien" \
-              --notes "Unduh file CerdasDabetes-Pasien.apk di bawah ini untuk dipasang langsung di HP Android pasien."
+            gh release create latest CerdasDabetes-Pasien.apk version.json \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES"
           fi

@@ -25,4 +25,18 @@
     <string name="alarm_action_check_now">Cek Gula Darah Sekarang</string>
     <string name="alarm_action_snooze">Tunda 15 Menit</string>
     <string name="alarm_action_dismiss">Tutup Alarm</string>
+
+    <!-- App Update Checker -->
+    <string name="update_available_title">Update Aplikasi Tersedia</string>
+    <string name="update_dialog_title">Pembaruan Cerdas Dabetes</string>
+    <string name="action_update_now">Perbarui</string>
+    <string name="action_download_update_apk">Unduh Update APK</string>
+    <string name="action_update_later">Nanti</string>
+    <string name="action_dismiss_update_banner">Tutup pemberitahuan pembaruan</string>
+    <string name="action_check_for_updates">Cek Pembaruan Aplikasi</string>
+    <string name="app_version_card_title">Versi Aplikasi</string>
+    <string name="update_card_subtitle">Periksa ketersediaan fitur baru dan pembaruan aplikasi Cerdas Dabetes.</string>
+    <string name="update_status_checking">Memeriksa pembaruan...</string>
+    <string name="update_status_up_to_date">Aplikasi sudah menggunakan versi terbaru.</string>
+    <string name="update_install_tip">Setelah file APK selesai diunduh, ketuk file tersebut lalu pilih Perbarui/Update. Data &amp; akun login Anda tetap tersimpan tanpa perlu hapus aplikasi lama.</string>
 </resources>

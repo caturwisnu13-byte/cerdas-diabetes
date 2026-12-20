@@ -34,15 +34,19 @@ import com.example.data.authStateFlow
 import com.example.data.displayPatientIdentifier
 import com.example.data.signOutUser
 import com.example.ui.auth.AuthPortalScreen
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.BackgroundColorPickerDialog
 import com.example.ui.patient.PatientPortalScreen
 import com.example.ui.theme.BackgroundThemePreference
 import com.example.ui.theme.BackgroundThemeStorage
 import com.example.ui.theme.CerdasDabetesTheme
+import com.example.update.AppUpdateCheckState
+import com.example.update.AppUpdateManager
 import com.example.viewmodel.DiabetesViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -56,14 +60,42 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val context = LocalContext.current
+            val scope = rememberCoroutineScope()
             var backgroundPreference by remember {
                 mutableStateOf(BackgroundThemeStorage.load(context))
             }
             var showBackgroundPicker by remember { mutableStateOf(false) }
+            var updateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
+            var updateBannerDismissed by remember { mutableStateOf(false) }
+            var showUpdateDialog by remember { mutableStateOf(false) }
+
+            LaunchedEffect(Unit) {
+                val result = AppUpdateManager.checkForUpdate(silent = true)
+                if (result is AppUpdateCheckState.UpdateAvailable) {
+                    updateState = result
+                }
+            }
+
+            fun runManualUpdateCheck() {
+                scope.launch {
+                    updateState = AppUpdateCheckState.Checking
+                    val result = AppUpdateManager.checkForUpdate(silent = false)
+                    updateState = result
+                    if (result is AppUpdateCheckState.UpdateAvailable) {
+                        updateBannerDismissed = false
+                        showUpdateDialog = true
+                    }
+                }
+            }
 
             CerdasDabetesTheme(backgroundPreference = backgroundPreference) {
                 CerdasDabetesPatientRoot(
                     openGlucoseTabTrigger = openGlucoseTabTrigger,
+                    updateState = updateState,
+                    showUpdateBanner = !updateBannerDismissed,
+                    onCheckForUpdate = ::runManualUpdateCheck,
+                    onOpenUpdateDialog = { showUpdateDialog = true },
+                    onDismissUpdateBanner = { updateBannerDismissed = true },
                     onOpenBackgroundPicker = { showBackgroundPicker = true }
                 )
 
@@ -75,6 +107,18 @@ class MainActivity : ComponentActivity() {
                             BackgroundThemeStorage.save(context, updated)
                         },
                         onDismiss = { showBackgroundPicker = false }
+                    )
+                }
+
+                val availableUpdate = (updateState as? AppUpdateCheckState.UpdateAvailable)?.info
+                if (showUpdateDialog && availableUpdate != null) {
+                    AppUpdateDialog(
+                        updateInfo = availableUpdate,
+                        onDownloadClick = { info ->
+                            AppUpdateManager.openUpdateDownload(context, info.downloadUrl)
+                            showUpdateDialog = false
+                        },
+                        onDismiss = { showUpdateDialog = false }
                     )
                 }
             }
@@ -98,6 +142,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CerdasDabetesPatientRoot(
     openGlucoseTabTrigger: Int,
+    updateState: AppUpdateCheckState,
+    showUpdateBanner: Boolean,
+    onCheckForUpdate: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
+    onDismissUpdateBanner: () -> Unit,
     onOpenBackgroundPicker: () -> Unit
 ) {
     val context = LocalContext.current
@@ -159,6 +208,11 @@ private fun CerdasDabetesPatientRoot(
             PatientPortalScreen(
                 viewModel = viewModel,
                 initialTab = if (openGlucoseTabTrigger > 0) 1 else 0,
+                updateState = updateState,
+                showUpdateBanner = showUpdateBanner,
+                onCheckForUpdate = onCheckForUpdate,
+                onOpenUpdateDialog = onOpenUpdateDialog,
+                onDismissUpdateBanner = onDismissUpdateBanner,
                 onOpenBackgroundPicker = onOpenBackgroundPicker,
                 onSignOut = {
                     signOutUser(credentialManager = credentialManager, scope = scope)
