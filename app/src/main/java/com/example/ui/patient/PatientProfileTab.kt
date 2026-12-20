@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.ContentCopy
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.MedicalInformation
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Wc
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,9 +58,11 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.DiabetesClinicalEngine
 import com.example.model.DmType
+import com.example.model.GlucoseReading
 import com.example.model.PatientProfile
 import com.example.ui.components.AppVersionAndUpdateCard
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GlucoseCurveChartCard
 import com.example.ui.components.SyncStatusPill
 import com.example.ui.components.WhoLabMetricCard
 import com.example.ui.components.copyTextToClipboard
@@ -69,12 +73,17 @@ import com.example.viewmodel.UiState
 @Composable
 fun PatientProfileTab(
     assignedPatientsState: UiState<List<PatientProfile>>,
+    readingsState: UiState<List<GlucoseReading>>,
     currentUserEmail: String,
+    todaySteps: Int,
+    savedNutritionKcal: Int?,
     updateState: AppUpdateCheckState,
     onCheckForUpdate: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
     onCopyEmailFeedback: (String) -> Unit,
-    onGoToGlucoseCheck: () -> Unit
+    onGoToGlucoseCheck: () -> Unit,
+    onOpenNutritionCalculator: () -> Unit,
+    onOpenPhysicalActivity: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -147,6 +156,14 @@ fun PatientProfileTab(
                         )
                     }
                     item {
+                        LifestyleQuickFeatureRow(
+                            todaySteps = todaySteps,
+                            savedNutritionKcal = savedNutritionKcal,
+                            onOpenNutritionCalculator = onOpenNutritionCalculator,
+                            onOpenPhysicalActivity = onOpenPhysicalActivity
+                        )
+                    }
+                    item {
                         AppVersionAndUpdateCard(
                             updateState = updateState,
                             onCheckForUpdate = onCheckForUpdate,
@@ -157,10 +174,15 @@ fun PatientProfileTab(
             } else {
                 PatientProfileContent(
                     profile = profile,
+                    readingsState = readingsState,
+                    todaySteps = todaySteps,
+                    savedNutritionKcal = savedNutritionKcal,
                     updateState = updateState,
                     onCheckForUpdate = onCheckForUpdate,
                     onOpenUpdateDialog = onOpenUpdateDialog,
-                    onGoToGlucoseCheck = onGoToGlucoseCheck
+                    onGoToGlucoseCheck = onGoToGlucoseCheck,
+                    onOpenNutritionCalculator = onOpenNutritionCalculator,
+                    onOpenPhysicalActivity = onOpenPhysicalActivity
                 )
             }
         }
@@ -170,10 +192,15 @@ fun PatientProfileTab(
 @Composable
 private fun PatientProfileContent(
     profile: PatientProfile,
+    readingsState: UiState<List<GlucoseReading>>,
+    todaySteps: Int,
+    savedNutritionKcal: Int?,
     updateState: AppUpdateCheckState,
     onCheckForUpdate: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
-    onGoToGlucoseCheck: () -> Unit
+    onGoToGlucoseCheck: () -> Unit,
+    onOpenNutritionCalculator: () -> Unit,
+    onOpenPhysicalActivity: () -> Unit
 ) {
     val hba1cEval = DiabetesClinicalEngine.evaluateBaselineHba1c(profile.baselineHba1c)
     val fpgEval = DiabetesClinicalEngine.evaluateBaselineFpg(profile.baselineFpg)
@@ -268,6 +295,24 @@ private fun PatientProfileContent(
                     }
                 }
             }
+        }
+
+        // 1b. Grafik Kurva GDS & Gula Darah di Layar Depan Pasien
+        item {
+            GlucoseCurveChartCard(
+                readingsState = readingsState,
+                onAddReadingClick = onGoToGlucoseCheck
+            )
+        }
+
+        // 1c. Quick Feature Cards: Kalkulator Nutrisi WHO & Aktivitas Fisik (Langkah)
+        item {
+            LifestyleQuickFeatureRow(
+                todaySteps = todaySteps,
+                savedNutritionKcal = savedNutritionKcal,
+                onOpenNutritionCalculator = onOpenNutritionCalculator,
+                onOpenPhysicalActivity = onOpenPhysicalActivity
+            )
         }
 
         // Diagnosis Banner Card
@@ -463,6 +508,124 @@ private fun ProfileDetailRow(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun LifestyleQuickFeatureRow(
+    todaySteps: Int,
+    savedNutritionKcal: Int?,
+    onOpenNutritionCalculator: () -> Unit,
+    onOpenPhysicalActivity: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        LifestyleFeatureCard(
+            icon = Icons.Filled.Restaurant,
+            title = "Kalkulator Nutrisi",
+            subtitle = if (savedNutritionKcal != null) {
+                "Target $savedNutritionKcal kkal/hari"
+            } else {
+                "Porsi centong & tahu WHO"
+            },
+            badgeText = "WHO • URT",
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            accentColor = MaterialTheme.colorScheme.secondary,
+            onClick = onOpenNutritionCalculator,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("open_nutrition_calculator_card")
+        )
+
+        LifestyleFeatureCard(
+            icon = Icons.AutoMirrored.Filled.DirectionsRun,
+            title = "Aktivitas Fisik",
+            subtitle = if (todaySteps > 0) {
+                "Hari ini: $todaySteps langkah"
+            } else {
+                "Jalan, Jogging & Lari"
+            },
+            badgeText = "Langkah",
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+            accentColor = MaterialTheme.colorScheme.tertiary,
+            onClick = onOpenPhysicalActivity,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("open_physical_activity_card")
+        )
+    }
+}
+
+@Composable
+private fun LifestyleFeatureCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    containerColor: Color,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 2
             )
         }
     }

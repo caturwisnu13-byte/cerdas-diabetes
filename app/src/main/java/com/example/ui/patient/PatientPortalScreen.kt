@@ -39,21 +39,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.activity.ActivityMetricsCalculator
+import com.example.activity.ActivitySessionStorage
 import com.example.data.displayPatientIdentifier
+import com.example.domain.NutritionCalculatorEngine
+import com.example.domain.NutritionInputStorage
+import com.example.model.ConsultationTopics
 import com.example.ui.components.AppUpdateBanner
 import com.example.update.AppUpdateCheckState
 import com.example.viewmodel.DiabetesViewModel
 import com.example.viewmodel.UiState
+
+private enum class PatientFeatureSubScreen {
+    NONE,
+    NUTRITION_CALCULATOR,
+    PHYSICAL_ACTIVITY
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,7 +94,9 @@ fun PatientPortalScreen(
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
 
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
+    var activeSubScreen by remember { mutableStateOf(PatientFeatureSubScreen.NONE) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
     LaunchedEffect(actionMessage) {
         val msg = actionMessage
@@ -91,14 +106,70 @@ fun PatientPortalScreen(
         }
     }
 
-    if (selectedTab != 0) {
+    if (selectedTab != 0 && activeSubScreen == PatientFeatureSubScreen.NONE) {
         BackHandler { selectedTab = 0 }
     }
 
     val activeProfile = (assignedPatientsState as? UiState.Success)?.data?.firstOrNull()
+    val latestVisit = (visitsState as? UiState.Success)?.data?.firstOrNull()
     val displayIdentity = remember(viewModel.currentUserEmail, activeProfile?.fullName) {
         activeProfile?.fullName?.takeIf { it.isNotBlank() }
             ?: displayPatientIdentifier(viewModel.currentUserEmail)
+    }
+
+    // Refresh home summary badges whenever returning from Nutrition or Activity sub-screen
+    val todaySteps = remember(activeSubScreen) {
+        ActivitySessionStorage.loadSessions(context)
+            .filter { ActivityMetricsCalculator.isSameDay(it.endedAtMillis) }
+            .sumOf { it.steps }
+    }
+    val savedNutritionKcal = remember(activeSubScreen, activeProfile?.ageYears, activeProfile?.gender) {
+        val saved = NutritionInputStorage.load(context)
+        if (saved.weightKg != null && saved.heightCm != null) {
+            NutritionCalculatorEngine.calculate(
+                weightKg = saved.weightKg,
+                heightCm = saved.heightCm,
+                ageYears = activeProfile?.ageYears?.takeIf { it > 0 } ?: 45,
+                gender = activeProfile?.gender ?: "Laki-laki",
+                activityLevel = saved.activityLevel
+            ).targetCalories
+        } else {
+            null
+        }
+    }
+
+    if (activeSubScreen == PatientFeatureSubScreen.NUTRITION_CALCULATOR) {
+        NutritionCalculatorScreen(
+            patientProfile = activeProfile,
+            latestVisit = latestVisit,
+            onBack = { activeSubScreen = PatientFeatureSubScreen.NONE }
+        )
+        return
+    }
+
+    if (activeSubScreen == PatientFeatureSubScreen.PHYSICAL_ACTIVITY) {
+        PhysicalActivityScreen(
+            patientProfile = activeProfile,
+            latestVisit = latestVisit,
+            isSendingReport = isSendingMessage,
+            onSendReportToOfficer = { reportText ->
+                val patient = activeProfile
+                if (patient != null) {
+                    viewModel.sendConsultationMessage(
+                        patient = patient,
+                        topic = ConsultationTopics.DEFAULT,
+                        messageText = reportText
+                    ) {
+                        viewModel.showMessage("Laporan aktivitas fisik terkirim ke Konsultasi Petugas!")
+                        activeSubScreen = PatientFeatureSubScreen.NONE
+                        selectedTab = 2
+                    }
+                }
+            },
+            onShowMessage = { viewModel.showMessage(it) },
+            onBack = { activeSubScreen = PatientFeatureSubScreen.NONE }
+        )
+        return
     }
 
     Scaffold(
@@ -286,12 +357,21 @@ fun PatientPortalScreen(
                     when (selectedTab) {
                         0 -> PatientProfileTab(
                             assignedPatientsState = assignedPatientsState,
+                            readingsState = readingsState,
                             currentUserEmail = viewModel.currentUserEmail,
+                            todaySteps = todaySteps,
+                            savedNutritionKcal = savedNutritionKcal,
                             updateState = updateState,
                             onCheckForUpdate = onCheckForUpdate,
                             onOpenUpdateDialog = onOpenUpdateDialog,
                             onCopyEmailFeedback = { viewModel.showMessage(it) },
-                            onGoToGlucoseCheck = { selectedTab = 1 }
+                            onGoToGlucoseCheck = { selectedTab = 1 },
+                            onOpenNutritionCalculator = {
+                                activeSubScreen = PatientFeatureSubScreen.NUTRITION_CALCULATOR
+                            },
+                            onOpenPhysicalActivity = {
+                                activeSubScreen = PatientFeatureSubScreen.PHYSICAL_ACTIVITY
+                            }
                         )
 
                     1 -> BloodGlucoseCheckTab(
