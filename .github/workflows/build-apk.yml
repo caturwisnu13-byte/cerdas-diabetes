@@ -43,6 +43,19 @@ jobs:
               -dname "CN=Cerdas Dabetes,O=Cerdas Dabetes,C=ID"
           fi
 
+      - name: Restore Firebase google-services.json from GitHub Secret
+        env:
+          GOOGLE_SERVICES_JSON_CONTENT: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_CONTENT" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON_CONTENT" > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          fi
+          if [ ! -f app/google-services.json ] || ! grep -q 'mobilesdk_app_id' app/google-services.json; then
+            echo "::error::File app/google-services.json belum tersedia di GitHub Actions. Tambahkan GitHub Repository Secret bernama GOOGLE_SERVICES_JSON berisi isi file app/google-services.json."
+            exit 1
+          fi
+
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
