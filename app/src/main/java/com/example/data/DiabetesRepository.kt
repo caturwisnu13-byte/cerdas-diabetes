@@ -221,9 +221,11 @@ class DiabetesRepository(
     }
 
     /**
-     * Logs a blood glucose check to /glucose_readings with all mandatory fields required by the Web Portal:
-     * patientUid, officerUid, glucoseMgDl, testType, riskCategory, reviewedByOfficer: false, officerFeedback: "",
-     * and atomically updates the summary fields on /patients/{patientId}.
+     * Logs a blood glucose check to /glucose_readings and updates summary fields on /patients/{patientId}.
+     * Omits officerFeedback on create by default to comply with !('officerFeedback' in incoming()) rules,
+     * with an automatic fallback if live rules require officerFeedback: "".
+     * Runs the /patients/{patientId} summary update independently so a strict patient-doc update rule
+     * never rolls back a valid /glucose_readings entry.
      */
     suspend fun logGlucoseReadingAndSyncPatient(
         patient: PatientProfile,
@@ -244,37 +246,62 @@ class DiabetesRepository(
                 claimPatientProfileIfUnbound(patient)
             }
 
-            val readingRef = db.collection("glucose_readings").document()
-            path = readingRef.path
+            val safePatientName = patient.fullName.trim().let {
+                if (it.length >= 2) it.take(100) else "Pasien"
+            }
             val safeNote = patientNote.trim().take(300)
-            val safeLabel = scheduledNextCheckLabel.trim().ifBlank { evaluation.nextCheckScheduleTitle }.take(120)
+            val safeLabel = scheduledNextCheckLabel.trim()
+                .ifBlank { evaluation.nextCheckScheduleTitle }
+                .let { if (it.length >= 2) it.take(120) else "Cek Ulang" }
+            val safeWhoStatus = evaluation.whoStatus.trim()
+                .let { if (it.length >= 2) it.take(100) else "Pemeriksaan Gula Darah" }
+            val safeEducation = evaluation.educationSummary.trim()
+                .let { if (it.length >= 5) it.take(600) else "Tetap pantau kadar gula darah secara berkala." }
             val resolvedEmail = patient.patientEmail.trim().lowercase().ifBlank {
                 auth.currentUser?.email?.trim()?.lowercase().orEmpty()
             }
 
-            val readingPayload = mapOf<String, Any>(
+            val baseReadingPayload = mapOf<String, Any>(
                 "patientId" to patient.id,
-                "patientName" to patient.fullName.trim().take(100),
+                "patientName" to safePatientName,
                 "officerUid" to patient.officerUid,
                 "patientUid" to uid,
                 "patientEmail" to resolvedEmail,
                 "glucoseMgDl" to evaluation.glucoseMgDl,
-                "glucoseMmolL" to evaluation.glucoseMmolL,
+                "glucoseMmolL" to evaluation.glucoseMmolL.coerceIn(1.1, 50.0),
                 "testType" to evaluation.testType.wireValue,
-                "whoStatus" to evaluation.whoStatus.take(100),
+                "whoStatus" to safeWhoStatus,
                 "riskCategory" to evaluation.riskCategory.wireValue,
                 "recommendedIntervalHours" to evaluation.recommendedIntervalHours.coerceIn(0.25, 336.0),
                 "nextCheckAtMillis" to scheduledNextCheckMillis.coerceAtLeast(0L),
                 "nextCheckLabel" to safeLabel,
-                "educationSummary" to evaluation.educationSummary.take(600),
+                "educationSummary" to safeEducation,
                 "patientNote" to safeNote,
                 "reviewedByOfficer" to false,
-                "officerFeedback" to "",
                 "measuredAtMillis" to measuredAtMillis.coerceAtLeast(0L),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
+            // 1. Primary write to /glucose_readings (without officerFeedback first to satisfy !('officerFeedback' in incoming()))
+            val readingRef = db.collection("glucose_readings").document()
+            path = readingRef.path
+            val savedReadingId = try {
+                readingRef.set(baseReadingPayload).await()
+                readingRef.id
+            } catch (firstErr: FirebaseFirestoreException) {
+                if (firstErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    // Fallback in case live Web Portal rules require officerFeedback: "" in hasAll
+                    val fallbackRef = db.collection("glucose_readings").document()
+                    path = fallbackRef.path
+                    fallbackRef.set(baseReadingPayload + ("officerFeedback" to "")).await()
+                    fallbackRef.id
+                } else {
+                    throw firstErr
+                }
+            }
+
+            // 2. Best-effort sync of latest summary & reminder schedule on /patients/{patientId}
             val patientSummaryUpdate = mapOf<String, Any>(
                 "lastGlucoseMgDl" to evaluation.glucoseMgDl,
                 "lastTestType" to evaluation.testType.wireValue,
@@ -285,17 +312,22 @@ class DiabetesRepository(
                 "reminderActive" to reminderActive,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            try {
+                db.collection("patients")
+                    .document(patient.id)
+                    .update(patientSummaryUpdate)
+                    .await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (summaryErr: Exception) {
+                handleFirestoreError(summaryErr, OperationType.UPDATE, "patients/${patient.id}")
+            }
 
-            val batch = db.batch()
-            batch.set(readingRef, readingPayload)
-            batch.update(db.collection("patients").document(patient.id), patientSummaryUpdate)
-            batch.commit().await()
-
-            Result.success(readingRef.id)
+            Result.success(savedReadingId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
+            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
