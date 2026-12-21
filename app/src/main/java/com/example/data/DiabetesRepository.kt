@@ -12,9 +12,11 @@ import com.example.model.DmType
 import com.example.model.EducationAttachment
 import com.example.model.EducationMaterial
 import com.example.model.GlucoseReading
+import com.example.model.GlucoseTestType
 import com.example.model.PatientProfile
 import com.example.model.PatientVisit
 import com.example.model.ResolvedAttachmentBytes
+import com.example.model.RiskCategory
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -170,10 +172,7 @@ class DiabetesRepository(
             .snapshots()
             .map { snapshot ->
                 BranchResult.Data(
-                    snapshot.toObjects(
-                        GlucoseReading::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    snapshot.documents.mapNotNull { it.toGlucoseReadingSafe() }
                 ) as BranchResult<GlucoseReading>
             }
             .catch { error ->
@@ -188,10 +187,7 @@ class DiabetesRepository(
                 .snapshots()
                 .map { snapshot ->
                     BranchResult.Data(
-                        snapshot.toObjects(
-                            GlucoseReading::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )
+                        snapshot.documents.mapNotNull { it.toGlucoseReadingSafe() }
                     ) as BranchResult<GlucoseReading>
                 }
                 .catch { error ->
@@ -249,146 +245,93 @@ class DiabetesRepository(
             val safePatientName = patient.fullName.trim().let {
                 if (it.length >= 2) it.take(100) else "Pasien"
             }
-            val safeNote = patientNote.trim().take(300)
+            val safeNote = patientNote.trim().take(500)
             val safeLabel = scheduledNextCheckLabel.trim()
                 .ifBlank { evaluation.nextCheckScheduleTitle }
-                .let { if (it.length >= 2) it.take(120) else "Cek Ulang" }
+                .let { if (it.length >= 2) it.take(160) else "Cek Ulang" }
             val safeWhoStatus = evaluation.whoStatus.trim()
-                .let { if (it.length >= 2) it.take(100) else "Pemeriksaan Gula Darah" }
+                .let { if (it.length >= 2) it.take(160) else "Pemeriksaan Gula Darah" }
             val safeEducation = evaluation.educationSummary.trim()
                 .let { if (it.length >= 5) it.take(600) else "Tetap pantau kadar gula darah secara berkala." }
+            val safeInterpretation = evaluation.educationTitle.trim()
+                .ifBlank { safeWhoStatus }
+                .take(200)
+            val safeRecommendation = evaluation.algorithmRationale.trim()
+                .ifBlank { safeEducation }
+                .take(500)
             val resolvedEmail = patient.patientEmail.trim().lowercase().ifBlank { authEmail }
 
-            fun buildReadingPayload(
-                officerUidValue: String,
-                emailValue: String,
-                includeOfficerFeedback: Boolean,
-                includeBlankNote: Boolean
-            ): Map<String, Any> = buildMap {
+            val validIdRegex = Regex("^[a-zA-Z0-9_\\-]+$")
+            var resolvedOfficerUid = patient.officerUid.trim()
+            if (resolvedOfficerUid.isBlank() || !validIdRegex.matches(resolvedOfficerUid)) {
+                val liveOfficer = runCatching {
+                    db.collection("patients").document(patient.id).get().await()
+                        .readString("officerUid", "createdBy").trim()
+                }.getOrNull().orEmpty()
+                if (liveOfficer.isNotBlank() && validIdRegex.matches(liveOfficer)) {
+                    resolvedOfficerUid = liveOfficer
+                }
+            }
+            require(resolvedOfficerUid.isNotBlank() && validIdRegex.matches(resolvedOfficerUid)) {
+                "ID petugas penanggung jawab pada profil pasien tidak valid."
+            }
+
+            // Strictly matches live Firestore rule `isValidPatientGlucoseReadingCreate(data)` hasOnly whitelist
+            val readingPayload = buildMap<String, Any> {
                 put("patientId", patient.id)
-                put("patientName", safePatientName)
-                put("officerUid", officerUidValue)
                 put("patientUid", uid)
-                put("patientEmail", emailValue.ifBlank { "pasien@cerdasdabetes.app" })
-                put("glucoseMgDl", evaluation.glucoseMgDl)
-                put("glucoseMmolL", evaluation.glucoseMmolL.coerceIn(1.1, 50.0))
+                if (patient.patientCode.isNotBlank()) {
+                    put("patientCode", patient.patientCode.trim())
+                }
+                put("patientName", safePatientName)
+                put("patientEmail", resolvedEmail.ifBlank { "pasien@cerdasdabetes.app" })
+                put("officerUid", resolvedOfficerUid)
+                if (patient.officerName.isNotBlank()) {
+                    put("officerName", patient.officerName.trim().take(120))
+                }
+                if (patient.officerFacility.isNotBlank()) {
+                    put("officerFacility", patient.officerFacility.trim().take(160))
+                }
+                if (patient.dmType.isNotBlank()) {
+                    put("dmType", patient.dmType.trim())
+                }
+                put("glucoseMgDl", evaluation.glucoseMgDl.coerceIn(10.0, 1200.0))
+                put("glucoseMmolL", evaluation.glucoseMmolL.coerceIn(0.5, 70.0))
                 put("testType", evaluation.testType.wireValue)
+                put("testTypeLabel", evaluation.testType.shortTitle)
                 put("whoStatus", safeWhoStatus)
+                put("clinicalStatus", safeWhoStatus)
+                put("statusLabel", safeWhoStatus)
+                put("whoInterpretation", safeInterpretation)
+                put("clinicalAdvice", safeEducation)
+                put("recommendation", safeRecommendation)
                 put("riskCategory", evaluation.riskCategory.wireValue)
-                put("recommendedIntervalHours", evaluation.recommendedIntervalHours.coerceIn(0.25, 336.0))
-                put("nextCheckAtMillis", scheduledNextCheckMillis.coerceAtLeast(0L))
-                put("nextCheckLabel", safeLabel)
-                put("educationSummary", safeEducation)
-                if (safeNote.isNotEmpty() || includeBlankNote) {
+                if (safeNote.isNotEmpty()) {
                     put("patientNote", safeNote)
                 }
-                if (includeOfficerFeedback) {
-                    put("officerFeedback", "")
-                }
+                put("checkedAtMillis", measuredAtMillis.coerceAtLeast(0L))
+                put("nextCheckAtMillis", scheduledNextCheckMillis.coerceAtLeast(0L))
+                put("nextCheckLabel", safeLabel)
+                put("reminderScheduled", reminderActive)
+                put("officerFeedback", "")
                 put("reviewedByOfficer", false)
-                put("measuredAtMillis", measuredAtMillis.coerceAtLeast(0L))
                 put("createdAt", FieldValue.serverTimestamp())
                 put("updatedAt", FieldValue.serverTimestamp())
             }
 
-            suspend fun attemptCreate(payload: Map<String, Any>): String {
-                val ref = db.collection("glucose_readings").document()
-                path = ref.path
-                ref.set(payload).await()
-                return ref.id
-            }
-
-            // 1. Primary write to /glucose_readings with rule-compatible fallbacks
-            var savedReadingId: String? = null
-            var lastPermissionError: FirebaseFirestoreException? = null
-
-            val initialCandidates = buildList {
-                // Candidate 1: Standard schema without officerFeedback & without blank patientNote
-                add(buildReadingPayload(patient.officerUid, resolvedEmail, includeOfficerFeedback = false, includeBlankNote = false))
-                // Candidate 2: Standard schema without officerFeedback & with patientNote
-                if (safeNote.isEmpty()) {
-                    add(buildReadingPayload(patient.officerUid, resolvedEmail, includeOfficerFeedback = false, includeBlankNote = true))
-                }
-                // Candidate 3: Rules requiring officerFeedback: "" in hasAll
-                add(buildReadingPayload(patient.officerUid, resolvedEmail, includeOfficerFeedback = true, includeBlankNote = true))
-                // Candidate 4: Auth token email if different from stored patientEmail
-                if (authEmail.isNotBlank() && authEmail != resolvedEmail) {
-                    add(buildReadingPayload(patient.officerUid, authEmail, includeOfficerFeedback = false, includeBlankNote = false))
-                    add(buildReadingPayload(patient.officerUid, authEmail, includeOfficerFeedback = true, includeBlankNote = true))
-                }
-            }
-
-            for (candidate in initialCandidates) {
-                try {
-                    savedReadingId = attemptCreate(candidate)
-                    break
-                } catch (err: FirebaseFirestoreException) {
-                    if (err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                        lastPermissionError = err
-                    } else {
-                        throw err
-                    }
-                }
-            }
-
-            // If still PERMISSION_DENIED, inspect live /patients/{id} document for fresh officerUid/patientUid parity
-            if (savedReadingId == null && lastPermissionError != null) {
-                val livePatientSnap = runCatching {
-                    db.collection("patients").document(patient.id).get().await()
-                }.getOrNull()
-                val liveOfficerUid = livePatientSnap?.readString("officerUid", "createdBy").orEmpty()
-                val livePatientUid = livePatientSnap?.readString("patientUid").orEmpty()
-                val livePatientEmail = livePatientSnap?.readString("patientEmail", "email")?.lowercase().orEmpty()
-
-                if (liveOfficerUid.isNotBlank() && liveOfficerUid != patient.officerUid) {
-                    val refreshedEmail = livePatientEmail.ifBlank { resolvedEmail }
-                    val refreshedCandidates = listOf(
-                        buildReadingPayload(liveOfficerUid, refreshedEmail, includeOfficerFeedback = false, includeBlankNote = false),
-                        buildReadingPayload(liveOfficerUid, refreshedEmail, includeOfficerFeedback = true, includeBlankNote = true)
-                    )
-                    for (candidate in refreshedCandidates) {
-                        try {
-                            savedReadingId = attemptCreate(candidate)
-                            break
-                        } catch (err: FirebaseFirestoreException) {
-                            if (err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                                lastPermissionError = err
-                            } else {
-                                throw err
-                            }
-                        }
-                    }
-                }
-
-                if (savedReadingId == null) {
-                    val uidMatch = if (livePatientUid.isBlank()) {
-                        "patientUid kosong di profil"
-                    } else if (livePatientUid == uid) {
-                        "patientUid cocok"
-                    } else {
-                        "patientUid berbeda"
-                    }
-                    val officerStatus = if (liveOfficerUid.ifBlank { patient.officerUid }.isNotBlank()) {
-                        "officerUid terisi"
-                    } else {
-                        "officerUid kosong"
-                    }
-                    handleFirestoreError(lastPermissionError, OperationType.CREATE, path)
-                    return Result.failure(
-                        IllegalStateException(
-                            "Izin Firestore ditolak saat simpan gula darah ($uidMatch, $officerStatus). Periksa aturan Firestore koleksi glucose_readings di Portal Web Petugas."
-                        )
-                    )
-                }
-            }
-
-            val finalReadingId = savedReadingId
-                ?: throw IllegalStateException("Gagal menyimpan data pemeriksaan gula darah.")
+            // 1. Primary write to /glucose_readings
+            val readingRef = db.collection("glucose_readings").document()
+            path = readingRef.path
+            readingRef.set(readingPayload).await()
+            val finalReadingId = readingRef.id
 
             // 2. Best-effort sync of latest summary & reminder schedule on /patients/{patientId}
             val patientSummaryUpdate = mapOf<String, Any>(
-                "lastGlucoseMgDl" to evaluation.glucoseMgDl,
+                "lastGlucoseMgDl" to evaluation.glucoseMgDl.coerceIn(10.0, 1200.0),
+                "lastGlucoseMmolL" to evaluation.glucoseMmolL.coerceIn(0.5, 70.0),
                 "lastTestType" to evaluation.testType.wireValue,
+                "lastWhoStatus" to safeWhoStatus,
+                "lastStatusLabel" to safeWhoStatus,
                 "lastRiskCategory" to evaluation.riskCategory.wireValue,
                 "lastCheckedAtMillis" to measuredAtMillis.coerceAtLeast(0L),
                 "nextCheckAtMillis" to scheduledNextCheckMillis.coerceAtLeast(0L),
@@ -854,6 +797,38 @@ private fun DocumentSnapshot.toPatientProfileSafe(): PatientProfile? {
         nextCheckAtMillis = readLong("nextCheckAtMillis"),
         nextCheckLabel = readString("nextCheckLabel").ifBlank { null },
         reminderActive = getBoolean("reminderActive") ?: false,
+        createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+        updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    )
+}
+
+private fun DocumentSnapshot.toGlucoseReadingSafe(): GlucoseReading? {
+    if (!exists()) return null
+    val measuredMillis = readLong("checkedAtMillis", "measuredAtMillis")
+        ?: getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+        ?: 0L
+    val mgDl = readDouble("glucoseMgDl") ?: 0.0
+    val mmolL = readDouble("glucoseMmolL") ?: ((mgDl / 18.0182) * 10.0).toInt() / 10.0
+    return GlucoseReading(
+        id = id,
+        patientId = readString("patientId"),
+        patientName = readString("patientName"),
+        officerUid = readString("officerUid"),
+        patientUid = readString("patientUid"),
+        patientEmail = readString("patientEmail").lowercase(),
+        glucoseMgDl = mgDl,
+        glucoseMmolL = mmolL,
+        testType = readString("testType").ifBlank { GlucoseTestType.GDS.wireValue },
+        whoStatus = readString("whoStatus", "clinicalStatus", "statusLabel"),
+        riskCategory = readString("riskCategory").ifBlank { RiskCategory.TERKENDALI.wireValue },
+        recommendedIntervalHours = readDouble("recommendedIntervalHours") ?: 24.0,
+        nextCheckAtMillis = readLong("nextCheckAtMillis") ?: 0L,
+        nextCheckLabel = readString("nextCheckLabel"),
+        educationSummary = readString("clinicalAdvice", "educationSummary", "recommendation", "whoInterpretation"),
+        patientNote = readString("patientNote", "note"),
+        officerFeedback = readString("officerFeedback"),
+        reviewedByOfficer = getBoolean("reviewedByOfficer") ?: false,
+        measuredAtMillis = measuredMillis,
         createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
         updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
     )
